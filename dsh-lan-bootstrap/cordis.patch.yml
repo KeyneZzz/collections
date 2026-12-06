@@ -1,0 +1,9 @@
+# Bundle patch: mount the plugin row. This bundle is deployment-owned
+# (a `link:` dependency on a local repo, never installed from a registry
+# store), so no pnpm reinstall can revert this file to anything. Bind host
+# and Host trust are owned by stock config: the profile-layer webserver row
+# pins the loopback bind behind the local forwarder, and the CLI
+# `--trusted-host` declares the domain authority.
+- insert:
+    - id: lan-bootstrap
+      name: 'dsh-lan-bootstrap'

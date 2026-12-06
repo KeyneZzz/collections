@@ -1,0 +1,25 @@
+{
+  "name": "dsh-lan-bootstrap",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Served-page bootstrap for reverse-proxied DSH web UI: declares the non-loopback page owns the Host surface (Host-backed settings stay durable) and polyfills crypto.randomUUID on insecure origins",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml"
+  },
+  "files": [
+    "lib",
+    "cordis.patch.yml"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

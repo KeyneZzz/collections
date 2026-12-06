@@ -1,0 +1,4 @@
+- insert:
+    - id: idle-recap
+      name: 'dsh-idle-recap'
+      config: {}

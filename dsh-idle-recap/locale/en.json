@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Idle Recap",
+    "description": "Updates the session title and shows a work recap after idle; compacts idle sessions over the context threshold"
+  }
+}
