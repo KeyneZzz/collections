@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Custom instructions",
+    "description": "Inject session and model scoped instructions with compact-aware recovery."
+  }
+}

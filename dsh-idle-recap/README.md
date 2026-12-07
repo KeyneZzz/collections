@@ -22,7 +22,7 @@
 | `debounceMinTurns` | 3 | 去抖:gate 放行需要的新增轮数(recap/compact 共用) |
 | `debounceMinNewTokens` | 5000 | 去抖:gate 放行需要的新增 **output token**(与轮数为**或**关系)。只计 assistant 输出、不计 input——重启后缓存冷启动会把整段上下文按未命中 input 上报,计入会把「上下文大」误判成「新工作多」(2026-10-20 racknerd 会话实测:重启后首轮 +131,877 uncached input,单轮破 100k 阈值) |
 | `llmMaxOutputTokens` / `llmTimeoutSeconds` | 512 / 60 | 辅助 LLM 调用限制 |
-| `llmProvider` / `llmModel` | 跟随会话路由 | 显式指定辅助调用的模型路由(必须成对出现,不成对则回退跟随会话并告警) |
+| `llmProvider` / `llmModel` | 跟随会话路由 | 设置页通过 DSH 主会话模型目录选择固定 provider/model，或显式选择「跟随会话」清空两项。新模型须先在 DSH Models 配置；不再接受手动 ID。目录中已不可用的旧路由仍显示原始 ID，不会自动清除。旧的不成对值保留显示，需用户明确选择跟随会话或固定模型后替换。模型对以单次 revision-fenced 原子写入保存。 |
 | `dataPath` | ~/.dsh/idle-recap-data.json | recap 数据文件路径 |
 | `debugRoute` | false | 开放 `GET /plugins/idle-recap/debug` 只读诊断端点(改后 ≤1 个 sweep 周期生效) |
 | `recapEnabled` | true | 空闲 recap 总开关;关掉则完全不生成 |
