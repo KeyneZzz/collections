@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 # shellcheck source=scripts/browser-common
 source "$SCRIPT_DIR/browser-common"
 
@@ -11,6 +11,8 @@ Usage:
   browser-playwright status
   browser-playwright attach
   browser-playwright detach
+  browser-playwright snapshot [--diff] [--interactive] [--filter <regex>] [--max-lines <N>] [playwright-args...]
+  browser-playwright batch < commands.txt
   browser-playwright <playwright-args...>
 
 Environment:
@@ -156,7 +158,230 @@ do_detach() {
     $cli detach --session "$name" >/dev/null 2>&1 || true
   fi
   rm -f "$(browser_runtime_playwright_session_file)"
+  browser_runtime_clear_snapshot_baseline
   echo "detached"
+}
+
+invoke_upstream() {
+  local endpoint="$1" name="$2"
+  shift 2
+  local runner="${BROWSER_PLAYWRIGHT_RUNNER:-}"
+  if [[ -n "$runner" ]]; then
+    "$runner" "$@" --session "$name"
+    return $?
+  fi
+
+  local cli
+  cli="$(resolve_cli)" || return $?
+  invoke_cli_with_auto_attach "$endpoint" "$name" $cli -- "$@"
+}
+
+execute_snapshot() {
+  local endpoint="$1" name="$2"
+  shift 2
+
+  local proj_args=()
+  local upstream_args=("snapshot")
+  shift # drop "snapshot"
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --diff)
+        proj_args+=(--diff)
+        shift
+        ;;
+      --interactive)
+        proj_args+=(--interactive)
+        shift
+        ;;
+      --filter)
+        if [[ $# -lt 2 ]]; then
+          echo "snapshot --filter requires a regex argument" >&2
+          return 2
+        fi
+        proj_args+=(--filter "$2")
+        shift 2
+        ;;
+      --filter=*)
+        proj_args+=(--filter "${1#--filter=}")
+        shift
+        ;;
+      --max-lines)
+        if [[ $# -lt 2 ]]; then
+          echo "snapshot --max-lines requires a positive integer" >&2
+          return 2
+        fi
+        proj_args+=(--max-lines "$2")
+        shift 2
+        ;;
+      --max-lines=*)
+        proj_args+=(--max-lines "${1#--max-lines=}")
+        shift
+        ;;
+      *)
+        upstream_args+=("$1")
+        shift
+        ;;
+    esac
+  done
+
+  local raw_out rc=0
+  raw_out="$(mktemp)"
+  if invoke_upstream "$endpoint" "$name" "${upstream_args[@]}" >"$raw_out"; then
+    rc=0
+  else
+    rc=$?
+  fi
+
+  if [[ $rc -ne 0 ]]; then
+    cat "$raw_out"
+    rm -f "$raw_out"
+    return "$rc"
+  fi
+
+  local baseline_file
+  baseline_file="$(browser_runtime_snapshot_file)"
+  node "$SCRIPT_DIR/snapshot-proj.mjs" --baseline "$baseline_file" --input "$raw_out" "${proj_args[@]}"
+  rc=$?
+  rm -f "$raw_out"
+  return "$rc"
+}
+
+is_quiet_batch_action() {
+  case "${1:-}" in
+    click|dblclick|fill|press|type|hover|check|uncheck|select|mousemove|mousedown|mouseup|mousewheel|goto|go-back|go-forward|reload|wait|wait-for|wait-for-selector|wait-for-timeout|drag|upload|dialog-accept|dialog-dismiss|resize|tab-select|tab-new|tab-close|keydown|keyup)
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+execute_single_command() {
+  local endpoint="$1" name="$2"
+  shift 2
+  validate_playwright_args "$@" || return $?
+  if [[ "${1:-}" == "snapshot" ]]; then
+    execute_snapshot "$endpoint" "$name" "$@"
+  else
+    invoke_upstream "$endpoint" "$name" "$@"
+  fi
+}
+
+do_batch() {
+  local endpoint="$1" name="$2"
+
+  local parsed_file
+  parsed_file="$(mktemp)"
+  if ! node -e '
+    import { readFileSync } from "node:fs";
+    const raw = readFileSync(0, "utf8");
+    const trimmed = raw.trim();
+    let steps = [];
+    if (!trimmed) {
+      process.exit(0);
+    }
+    if (trimmed.startsWith("[")) {
+      const data = JSON.parse(trimmed);
+      if (!Array.isArray(data) || !data.every((row) => Array.isArray(row) && row.every((x) => typeof x === "string"))) {
+        console.error("batch JSON input must be an array of string arrays");
+        process.exit(2);
+      }
+      steps = data.filter((row) => row.length > 0);
+    } else {
+      for (const line of raw.split(/\r?\n/)) {
+        const s = line.trim();
+        if (!s || s.startsWith("#")) continue;
+        const tokens = [];
+        let cur = "";
+        let quote = null;
+        let inToken = false;
+        for (let i = 0; i < s.length; i += 1) {
+          const ch = s[i];
+          if (quote) {
+            if (ch === "\\" && quote === "\"" && i + 1 < s.length) {
+              cur += s[++i];
+            } else if (ch === quote) {
+              quote = null;
+            } else {
+              cur += ch;
+            }
+          } else if (ch === "\"" || ch === "\x27") {
+            quote = ch;
+            inToken = true;
+          } else if (/\s/.test(ch)) {
+            if (inToken) {
+              tokens.push(cur);
+              cur = "";
+              inToken = false;
+            }
+          } else {
+            cur += ch;
+            inToken = true;
+          }
+        }
+        if (quote) {
+          console.error(`unterminated quote in batch line: ${s}`);
+          process.exit(2);
+        }
+        if (inToken) tokens.push(cur);
+        if (tokens.length > 0) steps.push(tokens);
+      }
+    }
+    for (const step of steps) {
+      process.stdout.write(JSON.stringify(step) + "\n");
+    }
+  ' >"$parsed_file"; then
+    rm -f "$parsed_file"
+    return 2
+  fi
+
+  local step_index=0
+  local line
+  while IFS= read -r line; do
+    [[ -n "$line" ]] || continue
+    step_index=$((step_index + 1))
+
+    local step_args=()
+    while IFS= read -r -d '' arg; do
+      step_args+=("$arg")
+    done < <(node -e '
+      const arr = JSON.parse(process.argv[1]);
+      for (const item of arr) process.stdout.write(item + "\0");
+    ' "$line")
+
+    if ! validate_playwright_args "${step_args[@]}"; then
+      echo "batch step $step_index failed (${step_args[*]}): invalid arguments" >&2
+      rm -f "$parsed_file"
+      return 2
+    fi
+
+    local step_out step_err rc=0
+    step_out="$(mktemp)"
+    step_err="$(mktemp)"
+    if execute_single_command "$endpoint" "$name" "${step_args[@]}" >"$step_out" 2>"$step_err"; then
+      rc=0
+    else
+      rc=$?
+    fi
+
+    if [[ $rc -ne 0 ]]; then
+      echo "batch step $step_index failed (${step_args[*]}):" >&2
+      [[ -s "$step_err" ]] && cat "$step_err" >&2
+      [[ -s "$step_out" ]] && cat "$step_out" >&2
+      rm -f "$step_out" "$step_err" "$parsed_file"
+      return "$rc"
+    fi
+
+    if ! is_quiet_batch_action "${step_args[0]}"; then
+      cat "$step_out"
+    fi
+    rm -f "$step_out" "$step_err"
+  done <"$parsed_file"
+
+  rm -f "$parsed_file"
+  return 0
 }
 
 run_playwright() {
@@ -168,7 +393,9 @@ run_playwright() {
     -h|--help|help|"") usage; return ;;
   esac
 
-  validate_playwright_args "$@"
+  if [[ "$command" != "batch" ]]; then
+    validate_playwright_args "$@"
+  fi
 
   local endpoint name runner package cli_command
   runner="${BROWSER_PLAYWRIGHT_RUNNER:-}"
@@ -190,15 +417,12 @@ run_playwright() {
   export PLAYWRIGHT_CDP_ENDPOINT="$endpoint"
   export BROWSER_PLAYWRIGHT_SESSION_NAME="$name"
 
-  if [[ -n "$runner" ]]; then
-    "$runner" "$@" --session "$name"
+  if [[ "$command" == "batch" ]]; then
+    do_batch "$endpoint" "$name"
     return $?
   fi
 
-  local cli
-  cli="$(resolve_cli)" || return $?
-
-  invoke_cli_with_auto_attach "$endpoint" "$name" $cli -- "$@"
+  execute_single_command "$endpoint" "$name" "$@"
 }
 
 browser_runtime_with_lock run_playwright "$@"

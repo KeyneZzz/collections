@@ -80,6 +80,7 @@ run_midscene_help() {
 run_midscene() {
   local endpoint runner package command
   endpoint="$(BROWSER_RUNTIME_LOCK_BYPASS=true "$SCRIPT_DIR/browser-runtime" endpoint)"
+  browser_runtime_clear_snapshot_baseline
   runner="${BROWSER_MIDSCENE_RUNNER:-}"
   package="${BROWSER_MIDSCENE_PACKAGE:-}"
   command="${BROWSER_MIDSCENE_COMMAND:-midscene}"

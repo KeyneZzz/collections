@@ -23,7 +23,7 @@ Usage:
   browser-runtime endpoint
   browser-runtime page-info
   browser-runtime eval <expression>|-|--file <path>
-  browser-runtime trace start|stop|dump|clear
+  browser-runtime trace start|stop|dump|summary|clear
 USAGE
 }
 
@@ -241,6 +241,7 @@ do_stop() {
   fi
 
   rm -f "$(browser_runtime_pid_file)" "$(browser_runtime_endpoint_file)" "$(browser_runtime_state_dir)/runtime.json"
+  browser_runtime_clear_snapshot_baseline
   echo "stopped"
 }
 
@@ -379,7 +380,17 @@ do_trace_dump() {
   local trace_file
   trace_file="$(browser_runtime_trace_file)"
   [[ -f "$trace_file" ]] || return 0
-  cat "$trace_file"
+  if [[ $# -eq 0 ]]; then
+    cat "$trace_file"
+    return
+  fi
+  node_helper cdp-trace.mjs dump --file "$trace_file" "$@"
+}
+
+do_trace_summary() {
+  local trace_file
+  trace_file="$(browser_runtime_trace_file)"
+  node_helper cdp-trace.mjs summary --file "$trace_file"
 }
 
 do_trace_clear() {
@@ -389,10 +400,12 @@ do_trace_clear() {
 
 do_trace() {
   local subcommand="${1:-}"
+  shift || true
   case "$subcommand" in
     start) do_trace_start ;;
     stop) do_trace_stop ;;
-    dump) do_trace_dump ;;
+    dump) do_trace_dump "$@" ;;
+    summary) do_trace_summary ;;
     clear) do_trace_clear ;;
     *) usage >&2; return 2 ;;
   esac

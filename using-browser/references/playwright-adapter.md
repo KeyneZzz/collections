@@ -73,9 +73,44 @@ every action.
 preserving the injected environment and arguments. Useful for test harnesses or
 local integration layers. Not for normal use.
 
+## Snapshot projection & incremental diff
+
+`scripts/browser-playwright snapshot` accepts optional wrapper flags (stripped
+before calling `@playwright/cli`):
+
+- `--diff` — compare against `last-snapshot.yml` in the runtime state dir.
+  Strips `[ref=eN]` before diffing so ref renumbering does not cause false
+  diffs, preserves minimal ancestor context, collapses unchanged regions, and
+  falls back to the full snapshot when the diff is too large.
+- `--interactive` — keep only interactive control roles (`button`, `link`,
+  `textbox`, `searchbox`, `combobox`, `checkbox`, `radio`, `switch`, `tab`,
+  `menuitem`, `option`, `slider`, `spinbutton`, `listbox`, `treeitem`) plus
+  their minimal ancestor path.
+- `--filter <regex>` — case-insensitive line filter plus minimal ancestor path.
+- `--max-lines <N>` — cap output to `N` lines with a truncation notice and the
+  full snapshot file path.
+
+Every successful `snapshot` refreshes `last-snapshot.yml`. The baseline is
+automatically cleared on `browser-runtime restart`, `stop`, `connect`,
+`browser-playwright detach`, and any `browser-midscene` action.
+
+## Batch execution
+
+`scripts/browser-playwright batch` reads newline-delimited commands (ignoring
+blank lines and `#` comments) or a JSON array of argv arrays from stdin and runs
+them sequentially under a single operation lock:
+
+- Each step is validated against the same forbidden flag/lifecycle rules.
+- Intermediate action steps (`click`, `fill`, `press`, `type`, `hover`, `goto`,
+  `wait*`, etc.) stay quiet on success; observation steps (`snapshot`, etc.)
+  emit their output.
+- Fail-fast: on the first non-zero exit, execution stops immediately and reports
+  the 1-based step index, command, and error output.
+
 ## Interaction discipline
 
-- Capture a fresh `snapshot` before acting; do not rely on stale refs.
+- Capture a fresh `snapshot` (or `snapshot --interactive`) before acting; use
+  `snapshot --diff` after actions; do not rely on stale refs.
 - Identify targets by role, accessible name, visible text, or a stable selector
   — not by fragile DOM paths.
 - Prefer `click`/`fill`/`hover`/keyboard over `eval`. `eval` is the last resort

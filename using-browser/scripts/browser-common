@@ -51,6 +51,14 @@ browser_runtime_playwright_session_file() {
   printf '%s/playwright-session.json\n' "$(browser_runtime_state_dir)"
 }
 
+browser_runtime_snapshot_file() {
+  printf '%s/last-snapshot.yml\n' "$(browser_runtime_state_dir)"
+}
+
+browser_runtime_clear_snapshot_baseline() {
+  rm -f "$(browser_runtime_snapshot_file)"
+}
+
 browser_runtime_pid() {
   local file
   file="$(browser_runtime_pid_file)"

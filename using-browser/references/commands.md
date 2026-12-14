@@ -38,6 +38,8 @@ matches the regex is selected; otherwise the most recently listed page target.
 | Start a long-lived network/console trace | `scripts/browser-runtime trace start` |
 | Stop the trace listener | `scripts/browser-runtime trace stop` |
 | Dump captured records (raw JSONL) | `scripts/browser-runtime trace dump` |
+| Dump filtered trace records | `scripts/browser-runtime trace dump [--errors-only] [--filter <regex>] [--limit <N>]` |
+| Compact trace summary (counts, hosts, expanded errors) | `scripts/browser-runtime trace summary` |
 | Clear captured records | `scripts/browser-runtime trace clear` |
 
 Privacy defaults apply (see `privacy.md`).
@@ -48,6 +50,8 @@ Privacy defaults apply (see `privacy.md`).
 |---|---|
 | Readiness: is Playwright installed? | `command -v playwright-cli` |
 | Fresh accessibility/DOM snapshot | `scripts/browser-playwright snapshot` |
+| Projected / incremental snapshot | `scripts/browser-playwright snapshot [--diff] [--interactive] [--filter <regex>] [--max-lines <N>]` |
+| Run multi-step sequence under one lock (stdin lines or JSON) | `scripts/browser-playwright batch` |
 | Click / fill / hover / keyboard | `scripts/browser-playwright <playwright-args…>` |
 | Show current session state | `scripts/browser-playwright status` |
 | Force attach the named session | `scripts/browser-playwright attach` |
